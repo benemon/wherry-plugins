@@ -1,7 +1,7 @@
 # The receiver's file, receivers/systemd-1.yaml in the operator working directory, as Run the receiver as a systemd
 # service's step 3 creates it: 04-install.sh appends plugin_sha256 with the pin of the plugin binary it installs. The
-# lane submits no run, so the plugin profile's command is /bin/true; the plugin checks the profile when the receiver
-# configures it, before the identity line.
+# plugin profile noop is never run; the plugin checks it when the receiver configures it, before the identity line.
+# 06-run.sh runs the plugin profile run, wherry dev mock from the installed wherry, which echoes its prompt.
 pool: e2e
 plugins:
   systemd:
@@ -13,3 +13,10 @@ plugins:
         config:
           runtime:
             command: [/bin/true]
+      - name: run
+        agent: mock
+        labels:
+          e2e: run
+        config:
+          runtime:
+            command: [/usr/local/bin/wherry, dev, mock]

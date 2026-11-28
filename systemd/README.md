@@ -147,7 +147,7 @@ config:
     args:
       - >-
         test -n "$WHERRY_MODEL" || WHERRY_MODEL=haiku;
-        exec /usr/local/bin/claude -p --output-format stream-json --verbose --model "$WHERRY_MODEL" < /wherry/prompt.txt
+        exec /usr/local/bin/claude -p --output-format stream-json --verbose --model "$WHERRY_MODEL" < prompt.txt
     env:
       SHELL: /bin/bash
       DISABLE_AUTOUPDATER: "1"
@@ -191,7 +191,7 @@ plugins:
             args:
               - >-
                 test -n "$WHERRY_MODEL" || WHERRY_MODEL=haiku;
-                exec /usr/local/bin/claude -p --output-format stream-json --verbose --model "$WHERRY_MODEL" < /wherry/prompt.txt
+                exec /usr/local/bin/claude -p --output-format stream-json --verbose --model "$WHERRY_MODEL" < prompt.txt
             env:
               SHELL: /bin/bash
               DISABLE_AUTOUPDATER: "1"
@@ -222,8 +222,8 @@ directories:
 | `/var/lib/wherry/systemd/runs/<job>/` | root, 0700 | the run's control directory |
 | `.../<job>/job.json` | root, 0600 | the marker: metadata, phase, instance and recorded outcome |
 | `.../<job>/stdout`, `.../<job>/stderr` | root, 0600 | the agent's standard output and standard error |
-| `/var/lib/private/wherry-agents/<job>/` | the agent's dynamic user, 0700 | the work directory, seen as `/wherry` |
-| `/var/lib/wherry-agents/<job>` | root | systemd's symlink to the work directory; with `runtime.user`, the work directory itself, owned by the user |
+| `/var/lib/private/wherry-agents/<job>/` | the agent's dynamic user, or `nobody` where systemd ID-maps it to that user; 0700 | the work directory |
+| `/var/lib/wherry-agents/<job>` | root | systemd's symlink to the work directory, where a dynamic user's agent sees it; with `runtime.user`, the work directory itself, owned by the user and seen as `/wherry` |
 | `/run/wherry-systemd/<unit>/` | root, 0700; files 0600 | the run's credential files from Dispatch to the end of the unit's start |
 | `/run/credentials/<unit>/` | systemd | the unit's credential store, until the unit stops |
 
@@ -270,23 +270,36 @@ The plugin does not set `MemoryDenyWriteExecute=`, since Node.js
 JIT-compiles; `RestrictNamespaces=`, since the agents' own sandboxes create
 namespaces; `SystemCallFilter=`, `PrivateUsers=` or `ProcSubset=`.
 
+The agent's work directory is its working directory and `HOME`. A dynamic
+user's is `/var/lib/wherry-agents/<job>`, the unit's `StateDirectory=` where
+systemd places it for the unit
+([`StateDirectory=`](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html#RuntimeDirectory=)),
+and `$STATE_DIRECTORY` names it. With `DynamicUser=` on a file system with
+ID-mapped mounts, systemd 258 and later leave the host directory owned by
+`nobody` and map it to the dynamic user only at that place, so the plugin
+binds nothing over it. A `runtime.user` run's work directory is bound onto
+`/wherry`. Below, `<work>` is the one or the other.
+
 The agent sees:
 
-- the prompt in `/wherry/prompt.txt`, mode 0600;
-- each input file in `/wherry/inputs` at its name, a file name or a
+- the prompt in `<work>/prompt.txt`, mode 0600, which a profile reads as
+  `prompt.txt` from its working directory;
+- each input file in `<work>/inputs` at its name, a file name or a
   relative path whose parent directories the plugin creates, mode 0600, in
   0700 directories;
-- each S3 input in `/wherry/inputs`, as described in [S3 inputs](#s3-inputs);
+- each S3 input in `<work>/inputs`, as described in [S3 inputs](#s3-inputs);
 - each file target as a file in `/run/wherry/credentials`, and each
   environment target in the environment variable named by its target, as
   described in [Credential targets](#credential-targets);
-- its outputs directory, which it creates, at `/wherry/outputs`;
-- `HOME` set to `/wherry`, the run's own work directory, so no agent state,
+- its outputs directory, which it creates, at `<work>/outputs`;
+- `HOME` set to `<work>`, the run's own work directory, so no agent state,
   history or login carries from one run to the next;
 - `SHELL` set to `/bin/sh` unless `env` sets it;
 - `WHERRY_INPUT_DIR`, `WHERRY_OUTPUT_DIR` and `WHERRY_CREDENTIALS_DIR` set
-  to `/wherry/inputs`, `/wherry/outputs` and `/run/wherry/credentials`,
-  the same paths the prompt names;
+  to `<work>/inputs`, `<work>/outputs` and `/run/wherry/credentials`,
+  the same paths the prompt names: for a dynamic user the plugin reports
+  them as `${STATE_DIRECTORY}/inputs` and `${STATE_DIRECTORY}/outputs`, and
+  writes the run's own path in their place in `prompt.txt`;
 - `WHERRY_MODEL` set to the task's model when the task has one, and not set
   by the plugin otherwise;
 - the variables of the plugin protocol's `AgentEnvironment`, as described
@@ -381,7 +394,7 @@ store's file system and modes are systemd's
 ([Credentials](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html#Credentials)).
 Only root and the agent's UID read the targets, and the unit's credential
 store is the boundary that enforces it. The agent sees the store read-only
-at `/run/wherry/credentials`, on a separate filesystem from `/wherry`, so
+at `/run/wherry/credentials`, on a separate filesystem from the work directory, so
 the agent cannot hard-link a target into its outputs. `ssh` accepts a key
 from it. A run without targets sees `/run/wherry/credentials` empty.
 
@@ -914,15 +927,17 @@ git clone https://github.com/benemon/wherry wherry-src && git -C wherry-src chec
    it installs the version directory and the `current` and
    `/usr/local/bin/wherry` links, checks the pin against the release's
    checksums, writes `receivers/systemd-1.yaml` from
-   [`test/e2e/receiver.yaml`](test/e2e/receiver.yaml), whose plugin profile
-   runs `/bin/true`, with
+   [`test/e2e/receiver.yaml`](test/e2e/receiver.yaml), whose plugin profiles
+   run `/bin/true` and `wherry dev mock`, with
    [`examples/systemd/config.yaml`](../examples/systemd/config.yaml) and
    the broker's CA appended as `ca_cert`, applies it, installs the units,
-   the bundle and the configuration, and starts the receiver. The lane
-   submits no run.
+   the bundle and the configuration, and starts the receiver.
 5. `05-upgrade.sh` runs [Upgrade](#upgrade)'s steps 1 to 4 to the
    checkout's plugin.
-6. `06-rollback.sh` runs Upgrade's rollback sentence: it applies the
+6. `06-run.sh` submits one run to the checkout's plugin, whose agent,
+   `wherry dev mock` as a dynamic user, echoes its prompt, and checks that
+   it completes in its `StateDirectory=`.
+7. `07-rollback.sh` runs Upgrade's rollback sentence: it applies the
    previous release's pin, repoints `current` to its version and restarts.
 
 Immediately before each deliberate start or restart, after the pin and the
@@ -952,7 +967,7 @@ failure fails the step: no tag, a fetch or checksum error, a `replace`,
 `go.work` or vendored copy of pluginsdk, or a form the script does not
 know. The sides are compatible when they serve a protocol in common. When
 they serve none, a 0.x clean break, `04-install.sh` installs the checkout's
-plugin, and `05-upgrade.sh` and `06-rollback.sh` skip with a notice naming
+plugin, and `05-upgrade.sh` and `07-rollback.sh` skip with a notice naming
 both, since the release notes then say to upgrade the receiver and its
 plugins together, or to reset.
 

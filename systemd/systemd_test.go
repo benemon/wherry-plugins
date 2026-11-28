@@ -306,7 +306,13 @@ func (f *fakeManager) run(name string, u *fakeUnit, props map[string]any) string
 		return failStart(222)
 	}
 	defer stderr.Close()
-	cmd := &exec.Cmd{Path: exe.Path, Args: args, Dir: props["BindPaths"].([]bindPath)[0].Source, Stdout: stdout, Stderr: stderr,
+	// A fixed user's work directory is bound onto /wherry; a dynamic user's is its StateDirectory, whose symlink below
+	// /var/lib systemd points at the private directory.
+	dir := strings.Replace(props["WorkingDirectory"].(string), agentRoot(false), agentRoot(true), 1)
+	if binds, ok := props["BindPaths"].([]bindPath); ok {
+		dir = binds[0].Source
+	}
+	cmd := &exec.Cmd{Path: exe.Path, Args: args, Dir: dir, Stdout: stdout, Stderr: stderr,
 		Env:         append([]string{"PATH=" + os.Getenv("PATH")}, props["Environment"].([]string)...),
 		SysProcAttr: &syscall.SysProcAttr{Setpgid: true}}
 	if err := cmd.Start(); err != nil {
@@ -685,13 +691,12 @@ func TestUnitPropertiesFromRuntime(t *testing.T) {
 		"Slice":                      "wherry.slice",
 		"Type":                       "exec",
 		"RemainAfterExit":            true,
-		"WorkingDirectory":           "/wherry",
+		"WorkingDirectory":           filepath.Join(stateRoot, "wherry-agents", job),
 		"StandardInput":              "null",
 		"StandardOutputFileToAppend": filepath.Join(controlRoot, job, "stdout"),
 		"StandardErrorFileToAppend":  filepath.Join(controlRoot, job, "stderr"),
 		"StateDirectory":             []string{"wherry-agents/" + job},
 		"StateDirectoryMode":         uint32(0o700),
-		"BindPaths":                  []bindPath{{Source: filepath.Join(stateRoot, "private/wherry-agents", job), Destination: "/wherry", Flags: syscall.MS_REC}},
 		"CPUQuotaPerSecUSec":         uint64(1500000),
 		"MemoryMax":                  uint64(4096 << 20),
 		"MemorySwapMax":              uint64(0),
@@ -710,7 +715,7 @@ func TestUnitPropertiesFromRuntime(t *testing.T) {
 	if env := props["Environment"].([]string); !slices.Contains(env, "WHERRY_TEST_ENV=from-runtime") {
 		t.Errorf("Environment %v lacks the runtime's env", env)
 	}
-	for _, name := range []string{"User", "Group", "SupplementaryGroups"} {
+	for _, name := range []string{"User", "Group", "SupplementaryGroups", "BindPaths"} {
 		if _, ok := props[name]; ok {
 			t.Errorf("%s set without runtime.user", name)
 		}
@@ -746,8 +751,12 @@ func TestUnitPropertiesFromRuntime(t *testing.T) {
 		if _, ok := props["RemoveIPC"]; ok {
 			t.Errorf("user %q: RemoveIPC set, which would remove other runs' IPC objects", c.user)
 		}
-		if bind := props["BindPaths"].([]bindPath)[0].Source; bind != filepath.Join(stateRoot, "wherry-agents", jobOf(run)) {
-			t.Errorf("user %q: work directory %s; want it under %s", c.user, bind, filepath.Join(stateRoot, "wherry-agents"))
+		binds, _ := props["BindPaths"].([]bindPath)
+		if len(binds) != 1 || binds[0] != (bindPath{Source: filepath.Join(stateRoot, "wherry-agents", jobOf(run)), Destination: "/wherry", Flags: syscall.MS_REC}) {
+			t.Errorf("user %q: BindPaths %v; want its work directory under %s bound onto /wherry", c.user, binds, filepath.Join(stateRoot, "wherry-agents"))
+		}
+		if props["WorkingDirectory"] != "/wherry" {
+			t.Errorf("user %q: WorkingDirectory %v; want /wherry", c.user, props["WorkingDirectory"])
 		}
 	}
 }
@@ -998,7 +1007,8 @@ func TestUnitEnvCarriesTheModelOnlyWhenSet(t *testing.T) {
 	if env := envOf(f, modelled); env[len(env)-1] != "WHERRY_MODEL=opus" {
 		t.Errorf("with a model: %v; want WHERRY_MODEL=opus last", env)
 	}
-	want := []string{"HOME=/wherry", "WHERRY_INPUT_DIR=/wherry/inputs", "WHERRY_OUTPUT_DIR=/wherry/outputs", "WHERRY_CREDENTIALS_DIR=/run/wherry/credentials"}
+	work := filepath.Join(stateRoot, "wherry-agents", jobOf(plain))
+	want := []string{"HOME=" + work, "WHERRY_INPUT_DIR=" + work + "/inputs", "WHERRY_OUTPUT_DIR=" + work + "/outputs", "WHERRY_CREDENTIALS_DIR=/run/wherry/credentials"}
 	if env := envOf(f, plain); !slices.Equal(env[len(env)-4:], want) {
 		t.Errorf("Environment ends %v; want %v", env[len(env)-4:], want)
 	}
@@ -1033,7 +1043,8 @@ func TestUnitEnvSetsThePluginsVariablesOnce(t *testing.T) {
 	config.Runtime.Env["WHERRY_INPUT_DIR"] = "/elsewhere/inputs"
 	profile := newAgent(t, config)
 	lines, _, err := followAll(t, profile, dispatch(t, profile, testRun("home")), 0)
-	if err != nil || !slices.Equal(texts(lines), []string{"/wherry /wherry/inputs"}) {
+	work := filepath.Join(stateRoot, "wherry-agents", jobOf(testRun("home")))
+	if err != nil || !slices.Equal(texts(lines), []string{work + " " + work + "/inputs"}) {
 		t.Fatalf("the agent's HOME and WHERRY_INPUT_DIR %q, %v; want the plugin's", texts(lines), err)
 	}
 }
@@ -1057,11 +1068,28 @@ func TestUnitPropertiesLimitCoreDumps(t *testing.T) {
 	}
 }
 
-func TestDirectoriesAreFixed(t *testing.T) {
+func TestDirectoriesNameEachUnitsView(t *testing.T) {
 	newHost(t)
 	got := newAgent(t, agentConfig("exit 0")).Directories()
-	if got != (pluginsdk.Directories{Input: "/wherry/inputs", Output: "/wherry/outputs", Credentials: "/run/wherry/credentials"}) {
-		t.Fatalf("directories %+v; want the paths each unit sees", got)
+	if got != (pluginsdk.Directories{Input: "${STATE_DIRECTORY}/inputs", Output: "${STATE_DIRECTORY}/outputs", Credentials: "/run/wherry/credentials"}) {
+		t.Errorf("dynamic user: directories %+v; want the StateDirectory token", got)
+	}
+	config := agentConfig("exit 0")
+	config.Runtime.User = "agent"
+	if got := newAgent(t, config).Directories(); got != (pluginsdk.Directories{Input: "/wherry/inputs", Output: "/wherry/outputs", Credentials: "/run/wherry/credentials"}) {
+		t.Errorf("fixed user: directories %+v; want the paths under /wherry", got)
+	}
+}
+
+func TestPromptResolvesTheStateDirectoryToken(t *testing.T) {
+	newHost(t)
+	run := testRun("token")
+	run.Prompt = []byte("inputs in ${STATE_DIRECTORY}/inputs")
+	profile := newAgent(t, agentConfig("exit 0"))
+	dispatch(t, profile, run)
+	data, err := os.ReadFile(filepath.Join(profile.workDir(jobOf(run)), "prompt.txt"))
+	if want := "inputs in " + filepath.Join(stateRoot, "wherry-agents", jobOf(run)) + "/inputs"; err != nil || string(data) != want {
+		t.Fatalf("prompt.txt %q, %v; want %q", data, err, want)
 	}
 }
 

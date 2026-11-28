@@ -18,6 +18,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -287,9 +288,9 @@ const viewScript = `mkdir -p outputs
 {
 echo "uid $(id -u)"
 echo "home $HOME"
-echo "pwd $(pwd)"
-echo "prompt $(stat -c '%a %u' /wherry/prompt.txt)"
-echo "inputs $(stat -c '%a' /wherry/inputs)"
+echo "pwd $([ "$(pwd -P)" = "$(cd "$HOME" && pwd -P)" ] && echo home || pwd -P)"
+echo "prompt $(stat -c '%a %u' "$HOME/prompt.txt")"
+echo "inputs $(stat -c '%a' "$HOME/inputs")"
 echo "credentials $(ls -A /run/wherry/credentials | tr '\n' ' ')"
 echo "shell $(printenv SHELL)"
 touch /etc/wherry-probe 2>/dev/null && echo "etc writable" || echo "etc refused"
@@ -343,8 +344,8 @@ func TestAgentViewOnSystemd(t *testing.T) {
 		switch {
 		case uid < 61184 || uid > 65519:
 			t.Errorf("%s: uid %d; want a dynamic user", c.run.ID, uid)
-		case got["home"] != "/wherry" || got["pwd"] != "/wherry":
-			t.Errorf("%s: HOME %s, pwd %s", c.run.ID, got["home"], got["pwd"])
+		case !regexp.MustCompile(`^/var/lib/wherry-agents/agent-[0-9a-f]{12}-`+regexp.QuoteMeta(c.run.ID)+`$`).MatchString(got["home"]) || got["pwd"] != "home":
+			t.Errorf("%s: HOME %s, pwd %s; want the run's StateDirectory, and the working directory there", c.run.ID, got["home"], got["pwd"])
 		case got["prompt"] != "600 "+got["uid"] || got["inputs"] != "700":
 			t.Errorf("%s: prompt %s, inputs %s", c.run.ID, got["prompt"], got["inputs"])
 		case got["credentials"] != c.credentials:
@@ -403,17 +404,31 @@ func TestCredentialFileOwnerAndModeOnSystemd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	profile := hostProfile(t, shConfig(`mkdir outputs; stat -c '%a %u' "$WHERRY_CREDENTIALS_DIR/deploy-key" > outputs/file; stat -c '%a %u' "$WHERRY_CREDENTIALS_DIR" > outputs/directory; id -u > outputs/uid; ssh-keygen -y -f "$WHERRY_CREDENTIALS_DIR/deploy-key" > outputs/public`))
+	profile := hostProfile(t, shConfig(`mkdir outputs; stat -c '%a %u' "$WHERRY_CREDENTIALS_DIR/deploy-key" > outputs/file; stat -c '%a %u' "$WHERRY_CREDENTIALS_DIR" > outputs/directory; id -u > outputs/uid; ssh-keygen -y -f "$WHERRY_CREDENTIALS_DIR/deploy-key" > outputs/public; : > held; until [ -e released ]; do sleep 0.1; done`))
 	run := testRun("key")
 	run.Credentials = []pluginsdk.Secret{{Name: "deploy", File: "deploy-key", Value: private}}
 	handle := dispatch(t, profile, run)
-	if _, _, err := followAll(t, profile, handle, 0); err != nil {
-		t.Fatal(err)
+	// systemd 257 and later unmount a RemainAfterExit= service's credentials when its process exits (systemd commit
+	// c26948c6dae1), so the agent holds its unit running until the store has been read.
+	work := profile.workDir(profile.jobName(run.ID))
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+		if _, err := os.Stat(filepath.Join(work, "held")); err == nil {
+			break
+		} else if time.Now().After(deadline) {
+			t.Fatalf("the agent did not reach its hold: %v", err)
+		}
 	}
-	outputs := hostOutputs(t, profile, handle)
-	uid, err := strconv.ParseUint(strings.TrimSpace(string(outputs["uid"].Data)), 10, 32)
+	seen := map[string]string{}
+	for _, name := range []string{"file", "directory", "uid"} {
+		data, err := os.ReadFile(filepath.Join(work, "outputs", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		seen[name] = strings.TrimSpace(string(data))
+	}
+	uid, err := strconv.ParseUint(seen["uid"], 10, 32)
 	if err != nil {
-		t.Fatalf("uid %q", outputs["uid"].Data)
+		t.Fatalf("uid %q", seen["uid"])
 	}
 	// systemd gives the run's user its credentials by an ACL entry on a store that takes ACLs, a tmpfs, and by
 	// ownership on one that does not, a ramfs: 252 mounts a ramfs first, 255 a tmpfs with noswap (Linux 6.3 and later).
@@ -423,7 +438,7 @@ func TestCredentialFileOwnerAndModeOnSystemd(t *testing.T) {
 		name, path string
 		perm       uint16
 	}{{"file", filepath.Join(store, "deploy-key"), 4}, {"directory", store, 5}} {
-		got := strings.TrimSpace(string(outputs[c.name].Data))
+		got := seen[c.name]
 		acl := make([]byte, 256)
 		n, err := syscall.Getxattr(c.path, "system.posix_acl_access", acl)
 		switch {
@@ -448,6 +463,13 @@ func TestCredentialFileOwnerAndModeOnSystemd(t *testing.T) {
 			}
 		}
 	}
+	if err := os.WriteFile(filepath.Join(work, "released"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := followAll(t, profile, handle, 0); err != nil {
+		t.Fatal(err)
+	}
+	outputs := hostOutputs(t, profile, handle)
 	if !bytes.HasPrefix(outputs["public"].Data, []byte("ssh-ed25519 ")) {
 		t.Errorf("public key %q", outputs["public"].Data)
 	}
