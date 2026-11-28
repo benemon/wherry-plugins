@@ -1,5 +1,6 @@
 agents:
   - name: noop
+  - name: mock
 default_agent: noop
 lock_duration: 15s
 producer_byte_rate: 1048576

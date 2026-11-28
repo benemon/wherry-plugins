@@ -18,6 +18,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -287,9 +288,9 @@ const viewScript = `mkdir -p outputs
 {
 echo "uid $(id -u)"
 echo "home $HOME"
-echo "pwd $(pwd)"
-echo "prompt $(stat -c '%a %u' /wherry/prompt.txt)"
-echo "inputs $(stat -c '%a' /wherry/inputs)"
+echo "pwd $([ "$(pwd -P)" = "$(cd "$HOME" && pwd -P)" ] && echo home || pwd -P)"
+echo "prompt $(stat -c '%a %u' "$HOME/prompt.txt")"
+echo "inputs $(stat -c '%a' "$HOME/inputs")"
 echo "credentials $(ls -A /run/wherry/credentials | tr '\n' ' ')"
 echo "shell $(printenv SHELL)"
 touch /etc/wherry-probe 2>/dev/null && echo "etc writable" || echo "etc refused"
@@ -343,8 +344,8 @@ func TestAgentViewOnSystemd(t *testing.T) {
 		switch {
 		case uid < 61184 || uid > 65519:
 			t.Errorf("%s: uid %d; want a dynamic user", c.run.ID, uid)
-		case got["home"] != "/wherry" || got["pwd"] != "/wherry":
-			t.Errorf("%s: HOME %s, pwd %s", c.run.ID, got["home"], got["pwd"])
+		case !regexp.MustCompile(`^/var/lib/wherry-agents/agent-[0-9a-f]{12}-`+regexp.QuoteMeta(c.run.ID)+`$`).MatchString(got["home"]) || got["pwd"] != "home":
+			t.Errorf("%s: HOME %s, pwd %s; want the run's StateDirectory, and the working directory there", c.run.ID, got["home"], got["pwd"])
 		case got["prompt"] != "600 "+got["uid"] || got["inputs"] != "700":
 			t.Errorf("%s: prompt %s, inputs %s", c.run.ID, got["prompt"], got["inputs"])
 		case got["credentials"] != c.credentials:

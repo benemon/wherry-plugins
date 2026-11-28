@@ -18,7 +18,7 @@ plugins:
             args:
               - >-
                 test -n "$WHERRY_MODEL" || WHERRY_MODEL=haiku;
-                exec /usr/local/bin/claude -p --output-format stream-json --verbose --model "$WHERRY_MODEL" < /wherry/prompt.txt
+                exec /usr/local/bin/claude -p --output-format stream-json --verbose --model "$WHERRY_MODEL" < prompt.txt
             env:
               SHELL: /bin/bash
               DISABLE_AUTOUPDATER: "1"

@@ -130,7 +130,8 @@ jobs:
   # The systemd plugin's real-host suite, as root on the runner's systemd, then systemd/README.md's install, upgrade and
   # rollback of the receiver as a systemd service, from the previous release to the checkout and back.
   systemd-host:
-    runs-on: ubuntu-24.04
+    # systemd 258 or later, whose DynamicUser= state directories are ID-mapped.
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
       # cosign alone, at the version and SHA-256 of the linux-amd64 binary .github/release-tools.sh pins; change both
@@ -171,6 +172,8 @@ jobs:
         run: |
           systemctl --version
           systemctl is-system-running || true
+          version=$(systemctl --version | sed -n '1s/^systemd \([0-9]*\).*/\1/p')
+          [ "$version" -ge 258 ] || { echo "the runner has systemd $version; this job needs 258 or later"; exit 1; }
           sudo install -d -m 0700 /run/wherry-systemd /var/lib/private
           sudo install -d -m 0755 /var/lib/private/wherry-agents /var/lib/wherry-agents /run/wherry/credentials /wherry
       - name: Build the real-host suite and the plugin
@@ -217,9 +220,12 @@ jobs:
       - name: Upgrade the receiver to the checkout's plugin
         if: steps.changes.outputs.changed == 'true'
         run: systemd/test/e2e/05-upgrade.sh
+      - name: Run an agent through the checkout's plugin
+        if: steps.changes.outputs.changed == 'true'
+        run: systemd/test/e2e/06-run.sh
       - name: Roll the receiver back to the previous release's plugin
         if: steps.changes.outputs.changed == 'true'
-        run: systemd/test/e2e/06-rollback.sh
+        run: systemd/test/e2e/07-rollback.sh
       - name: Collect the receiver's journal and status and the broker's log
         if: failure() && steps.changes.outputs.changed == 'true'
         run: systemd/test/e2e/collect.sh

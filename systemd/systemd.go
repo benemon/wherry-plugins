@@ -57,9 +57,9 @@ const (
 	phaseStarted  = "started"
 
 	workPath        = "/wherry"
-	inputPath       = workPath + "/inputs"
-	outputPath      = workPath + "/outputs"
 	credentialsPath = "/run/wherry/credentials"
+	// stateToken stands for a dynamic user's work directory in Directories; prepare resolves it in the prompt.
+	stateToken = "${STATE_DIRECTORY}"
 
 	busUnitExists = "org.freedesktop.systemd1.UnitExists"
 	busNoSuchUnit = "org.freedesktop.systemd1.NoSuchUnit"
@@ -344,9 +344,14 @@ func supported(version string) bool {
 // InlineLimit reports no limit: inputs are files, so only the pool's inline limit and the link bound them.
 func (profile *Systemd) InlineLimit() int64 { return 0 }
 
-// Directories reports the fixed paths each agent unit sees.
+// Directories reports the paths each agent unit sees: a fixed user's under /wherry, a dynamic user's under its
+// StateDirectory, which differs per run and so is the token stateToken.
 func (profile *Systemd) Directories() pluginsdk.Directories {
-	return pluginsdk.Directories{Input: inputPath, Output: outputPath, Credentials: credentialsPath}
+	work := workPath
+	if profile.user == "" {
+		work = stateToken
+	}
+	return pluginsdk.Directories{Input: work + "/inputs", Output: work + "/outputs", Credentials: credentialsPath}
 }
 
 // jobName is the name of a run's directories.
@@ -379,6 +384,18 @@ func workDirs(job string) []string {
 
 func (profile *Systemd) workDir(job string) string {
 	return filepath.Join(agentRoot(profile.user == ""), job)
+}
+
+// unitWorkDir is the run's work directory as its unit sees it. A fixed user's is bound onto /wherry. A dynamic user's
+// is its StateDirectory= at /var/lib/wherry-agents/<job>, where systemd mounts it: with DynamicUser= on a file system
+// with ID-mapped mounts, systemd 258 and later leave the host directory owned by nobody and map it to the dynamic user
+// only in that mount (systemd.exec(5), RuntimeDirectory=), so a bind of the host path is a directory the agent cannot
+// enter.
+func (profile *Systemd) unitWorkDir(job string) string {
+	if profile.user == "" {
+		return filepath.Join(agentRoot(false), job)
+	}
+	return workPath
 }
 
 func markerPath(job string) string {
@@ -472,7 +489,8 @@ func wrapper(variables []string) string {
 func (profile *Systemd) properties(run pluginsdk.Run, job string, credentials []loadCredential) []sd.Property {
 	name := unitName(job)
 	env := pluginsdk.AgentEnv(profile.runtime.Env)
-	own := []string{"HOME=" + workPath, "WHERRY_INPUT_DIR=" + inputPath, "WHERRY_OUTPUT_DIR=" + outputPath, "WHERRY_CREDENTIALS_DIR=" + credentialsPath}
+	work := profile.unitWorkDir(job)
+	own := []string{"HOME=" + work, "WHERRY_INPUT_DIR=" + work + "/inputs", "WHERRY_OUTPUT_DIR=" + work + "/outputs", "WHERRY_CREDENTIALS_DIR=" + credentialsPath}
 	if run.Model != "" {
 		own = append(own, "WHERRY_MODEL="+run.Model)
 	}
@@ -508,13 +526,12 @@ func (profile *Systemd) properties(run pluginsdk.Run, job string, credentials []
 		property("RemainAfterExit", true),
 		property("ExecStartEx", []execStart{{Path: argv[0], Args: argv, Flags: []string{"no-env-expand"}}}),
 		property("Environment", vars),
-		property("WorkingDirectory", workPath),
+		property("WorkingDirectory", work),
 		property("StandardInput", "null"),
 		property("StandardOutputFileToAppend", filepath.Join(control, "stdout")),
 		property("StandardErrorFileToAppend", filepath.Join(control, "stderr")),
 		property("StateDirectory", []string{"wherry-agents/" + job}),
 		property("StateDirectoryMode", uint32(0o700)),
-		property("BindPaths", []bindPath{{Source: profile.workDir(job), Destination: workPath, Flags: syscall.MS_REC}}),
 		property("BindReadOnlyPaths", []bindPath{{Source: "/run/credentials/" + name, Destination: credentialsPath, IgnoreMissing: true, Flags: syscall.MS_REC}}),
 		property("InaccessiblePaths", []string{"/var/lib/wherry", "-/etc/wherry", "/run/wherry-systemd", "/run/systemd/transient", "-/run/systemd/journal"}),
 		// A limit of exactly 1 makes the kernel abort a dump to a pipe handler, which would log the environment.
@@ -552,7 +569,8 @@ func (profile *Systemd) properties(run pluginsdk.Run, job string, credentials []
 		properties = append(properties, property("DynamicUser", true), property("RemoveIPC", true))
 	} else {
 		// RemoveIPC= would remove the IPC objects of every run of a fixed user when one run stops.
-		properties = append(properties, property("User", profile.user))
+		properties = append(properties, property("User", profile.user),
+			property("BindPaths", []bindPath{{Source: profile.workDir(job), Destination: workPath, Flags: syscall.MS_REC}}))
 	}
 	if profile.group != "" {
 		properties = append(properties, property("Group", profile.group))
@@ -803,7 +821,11 @@ func (profile *Systemd) prepare(job string, run pluginsdk.Run, m *marker) error 
 			return profile.failed("create "+dir, err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(work, "prompt.txt"), run.Prompt, 0o600); err != nil {
+	prompt := run.Prompt
+	if profile.user == "" {
+		prompt = []byte(strings.ReplaceAll(string(prompt), stateToken, profile.unitWorkDir(job)))
+	}
+	if err := os.WriteFile(filepath.Join(work, "prompt.txt"), prompt, 0o600); err != nil {
 		return profile.failed("write "+filepath.Join(work, "prompt.txt"), err)
 	}
 	inputs, err := os.OpenRoot(filepath.Join(work, "inputs"))
