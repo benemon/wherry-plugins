@@ -30,7 +30,7 @@ receiver image ([Image](#image)).
 
 ## Install
 
-In a cluster, you run the receiver from the receiver image.
+In a cluster, the receiver runs from the receiver image.
 The image holds wherry and the plugin.
 [Run the receiver in the cluster](#run-the-receiver-in-the-cluster) covers that install.
 
@@ -58,7 +58,7 @@ The receiver runs the plugin only from a binary whose SHA-256 is the pin its rec
 The pin is `plugin_sha256: {kubernetes: HEX}` in the receiver's file, which `wherry operator apply --receiver` records.
 For the release binary, `HEX` is the binary's line in the release's verified `checksums.txt`.
 For the receiver image, [Run the receiver in the cluster](#run-the-receiver-in-the-cluster) reads `HEX` from the image.
-You do not run the plugin by hand.
+The plugin is not run by hand.
 
 ## Credentials
 
@@ -655,7 +655,7 @@ plugin protocol permits.
 
 The plugin sets the variables of the plugin protocol's `AgentEnvironment`
 over the runtime's `env` and removes those of
-[`AgentUnset`](https://github.com/benemon/wherry/blob/pluginsdk/v0.9.0/pluginsdk/pluginsdk.go#L264)
+[`AgentUnset`](https://github.com/benemon/wherry/blob/pluginsdk/v0.11.0/pluginsdk/pluginsdk.go#L279)
 from it, so no system, global or environment `git` configuration reaches
 the agent's clones. It removes them from the runtime's `env` only; keep
 them out of agent images' `ENV`. CA and proxy variables pass through as the
@@ -936,7 +936,7 @@ An upgrade of the plugin is a change of the receiver image.
 For a storage endpoint under a private CA, the receiver reads the system bundle `/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem`.
 That bundle takes no configuration.
 `ca_cert` in the local configuration reaches the receiver's own Kafka and S3 connections alone, not the plugin's fetches of S3 inputs, so a storage CA goes in the bundle.
-You supply the private CA in one of two ways:
+The private CA is supplied in one of two ways:
 
 - On OpenShift, mount the cluster's
   [injected trusted CA bundle](https://docs.redhat.com/en/documentation/openshift_container_platform/4.18/html/networking/enable-cluster-wide-proxy#certificate-injection-using-operators_config-cluster-wide-proxy).
@@ -965,14 +965,14 @@ You supply the private CA in one of two ways:
   The full bundle holds the system roots and the private CA.
   The mount replaces the image's bundle.
   A ConfigMap that holds the private CA alone leaves the receiver trusting no other CA.
-  You can instead build a derived image that adds the CA with `update-ca-trust`.
+  A derived image can instead add the CA with `update-ca-trust`.
 
 [`examples/kubernetes/receiver.yaml`](../examples/kubernetes/receiver.yaml) holds these lines commented out.
 A storage endpoint under a public CA needs none of them.
 
 No receiver image is published.
 An image couples a wherry release and a plugins release.
-You push the image you build to a registry the cluster pulls from.
+The built image is pushed to a registry the cluster pulls from.
 
 ## Receiver deployment
 
@@ -985,7 +985,7 @@ They are the ServiceAccount, the Role and its RoleBinding ([RBAC](#rbac)), the s
 It generates the Secret `wherry-receiver-bundle` from the receiver's bundle.
 It generates the ConfigMap `wherry-receiver-config` from the receiver's local configuration, [`config.yaml`](../examples/kubernetes/config.yaml).
 `wherry operator apply --receiver` writes the bundle.
-You write `config.yaml`.
+`config.yaml` is written locally.
 The Secret and the ConfigMap are how the cluster takes them.
 Kubernetes and OpenShift take the same manifests.
 Only the namespace, the image and the Kafka bootstrap address differ.
@@ -995,7 +995,7 @@ The bundle therefore sits beside `kustomization.yaml` as `receiver.bundle`.
 The bundle holds the receiver's Kafka password.
 Keep the directory out of version control.
 The copy's `.gitignore` names `receiver.bundle` for a copy inside a working tree.
-`kustomize edit` is not part of kubectl, so you edit the files by hand.
+`kustomize edit` is not part of kubectl, so the files are edited by hand.
 
 The cluster fixes most of the plugin's `config`.
 `namespace` defaults to the receiver's own, from its service account.

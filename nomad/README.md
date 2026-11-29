@@ -36,7 +36,7 @@ Its default, `/usr/local/libexec/wherry/plugins`, does not follow the versioned 
 The receiver runs the plugin only from a binary whose SHA-256 is the pin its record holds for the type:
 `plugin_sha256: {nomad: HEX}` in the receiver's file, which `wherry operator apply --receiver` records.
 The plugin is not run by hand.
-[Run the receiver in Nomad](https://github.com/benemon/wherry-plugins/blob/main/nomad/README.md#run-the-receiver-in-nomad) covers pinning and deployment.
+[Run the receiver in Nomad](#run-the-receiver-in-nomad) covers pinning and deployment.
 
 ## Credentials
 
@@ -549,7 +549,7 @@ system, global or environment `git` configuration reaches the agent's
 clones. It removes them from the runtime's `env` only. A `raw_exec` task
 also inherits the Nomad client's environment, a container keeps its
 image's `ENV`, and Nomad offers no way to unset either. Add the variables
-of [`AgentUnset`](https://github.com/benemon/wherry/blob/pluginsdk/v0.9.0/pluginsdk/pluginsdk.go#L264)
+of [`AgentUnset`](https://github.com/benemon/wherry/blob/pluginsdk/v0.11.0/pluginsdk/pluginsdk.go#L279)
 to the client's `env.denylist`, and keep them out of agent images. CA and
 proxy variables pass through as the operator sets them. A command the
 agent runs can set the variables again.
@@ -806,7 +806,7 @@ See [Nomad namespaces](https://developer.hashicorp.com/nomad/docs/govern/namespa
    Docker applies the label to the task's directories only.
    Under Docker, the receiver can fail to write its state volume.
 
-7. Find the allocation with `nomad job status wherry-receiver` and read its logs:
+7. Find the allocation with `nomad job status <job ID>` and read its logs:
 
    ```sh
    nomad alloc logs <allocation ID> receiver
@@ -905,11 +905,11 @@ To move a receiver whose state directory is elsewhere, such as an allocation's d
 2. Stop and purge the job, then remove its variable:
 
    ```sh
-   nomad job stop -purge wherry-receiver
-   nomad var purge nomad/jobs/wherry-receiver
+   nomad job stop -purge <job ID>
+   nomad var purge nomad/jobs/<job ID>
    ```
 
-3. Remove the job's ACL policy with `nomad acl policy delete wherry-receiver` when you created it.
+3. Remove the job's ACL policy with `nomad acl policy delete <job ID>` when it was created.
    Delete the receiver's volume with `nomad volume delete <volume ID>` after deciding that its retained state is no longer needed.
    Remove the receiver's local bundle and configuration copies.
    For exec, remove the installed version directories and symlinks when no receiver uses them.
@@ -918,7 +918,7 @@ To move a receiver whose state directory is elsewhere, such as an allocation's d
 ## Receiver job
 
 A receiver that drives Nomad runs as a Nomad job itself.
-Each receiver has its own bundle, so you run one job, of count 1, per receiver.
+Each receiver has its own bundle and runs as one job of count 1.
 
 ### The receiver image and the container job
 

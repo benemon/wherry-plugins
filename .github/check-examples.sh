@@ -140,6 +140,17 @@ for plugin in "${plugins[@]}"; do
 	systemd)
 		window examples/systemd "$(value examples/systemd/config.yaml "$drain")" \
 			"$(value examples/systemd/wherry-receiver.service '^TimeoutStopSec=\([^ #]*\).*$')"
+		if ! awk '
+			$0 == "<!-- #region install -->" { install = 1; next }
+			$0 == "<!-- #endregion install -->" { install = 0; next }
+			install && /^[[:space:]]*```yaml[[:space:]]*$/ { yaml = 1; blocks++; next }
+			yaml && /^[[:space:]]*```/ { yaml = 0; next }
+			yaml && /^[[:space:]]*user:/ { user = 1 }
+			yaml && /\/wherry\// { wherry = 1 }
+			END { exit blocks != 1 || (wherry && !user) }
+		' systemd/README.md; then
+			failed "systemd/README.md: the dynamic-user install record uses a path under /wherry"
+		fi
 		;;
 	*) failed "no example for $plugin" ;;
 	esac
