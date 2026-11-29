@@ -61,15 +61,15 @@ plugin_sha256() {
 
 # pin applies the receiver configuration directory test/e2e/receiver, with the plugin binary of the receiver image $1
 # as its pin and examples/nomad/config.yaml, with the broker's CA 01-nomad.sh left at $E2E_WORK/kafka/ca.crt appended
-# as ca_cert, as its local configuration config.yaml, to the receiver nomad-1, creating it on the first call. receiver
-# apply reads that config.yaml, and 04-deploy.sh puts it in the receiver's Nomad variable. A receiver refuses a plugin
-# whose SHA-256 is not its record's pin, and a running receiver exits on a new record.
+# as ca_cert, as its local configuration config.yaml, to the receiver nomad-1 its receiver.yaml names, creating it on
+# the first call. apply --receiver reads that config.yaml, and 04-deploy.sh puts it in the receiver's Nomad variable. A
+# receiver refuses a plugin whose SHA-256 is not its record's pin, and a running receiver exits on a new record.
 pin() {
 	rm -rf "$work/receiver"
 	cp -R "$e2e/receiver" "$work/receiver"
 	with_ca_cert "$repo/examples/nomad/config.yaml" "$work/kafka/ca.crt" >"$work/receiver/config.yaml"
 	printf 'plugin_sha256:\n  nomad: %s\n' "$(plugin_sha256 "$1")" >>"$work/receiver/receiver.yaml"
-	wherry operator apply --receiver nomad-1 --dir "$operator" --file "$work/receiver"
+	wherry operator apply --receiver "$work/receiver" --dir "$operator"
 }
 
 # pinned fails the step unless the receiver nomad-1's record, as show --receiver prints it, pins the plugin binary of the

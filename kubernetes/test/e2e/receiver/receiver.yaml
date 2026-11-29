@@ -1,4 +1,5 @@
 # pin in common.sh appends plugin_sha256, the SHA-256 of the plugin binary in the image the receiver runs. The receiver
 # reaches Kafka at the internal bootstrap address, which Strimzi's broker certificates name.
+name: kind-1
 pool: e2e
 broker: wherry-kafka-kafka-bootstrap.kafka.svc:9093

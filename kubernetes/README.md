@@ -753,7 +753,13 @@ Run the repository commands from that checkout and the operator commands from yo
      /usr/local/libexec/wherry/plugins/wherry-plugin-kubernetes
    ```
 
-   Use this SHA-256 as `plugin_sha256.kubernetes`.
+   It prints the plugin's SHA-256 and path:
+
+   ```text
+   <64 hex>  /usr/local/libexec/wherry/plugins/wherry-plugin-kubernetes
+   ```
+
+   Use the SHA-256 as `plugin_sha256.kubernetes`.
 
 3. Copy [the Kustomize example](https://github.com/benemon/wherry-plugins/blob/main/examples/kubernetes) outside any git working tree:
 
@@ -776,7 +782,8 @@ Run the repository commands from that checkout and the operator commands from yo
 4. In your operator working directory, write `receivers/kubernetes-1.yaml`:
 
    ```yaml
-   pool: build
+   name: kubernetes-1
+   pool: acme-agents
    plugin_sha256:
      kubernetes: <the image's plugin pin>
    plugins:
@@ -814,11 +821,22 @@ Run the repository commands from that checkout and the operator commands from yo
 
    ```sh
    cp ~/wherry-receiver-kubernetes-1/config.yaml receivers/kubernetes-1.config.yaml
-   wherry operator apply --receiver kubernetes-1
+   wherry operator apply --receiver receivers/kubernetes-1.yaml
+   ```
+
+   It writes the receiver's bundle and prints its path:
+
+   ```text
+   wrote bundles/receivers/kubernetes-1.bundle; hand it to the receiver's platform, whose install guide's bundle step installs it, then start the receiver
+   ```
+
+   Copy the bundle into the Kustomize directory:
+
+   ```sh
    cp bundles/receivers/kubernetes-1.bundle ~/wherry-receiver-kubernetes-1/receiver.bundle
    ```
 
-   You can instead provide `config.yaml` in the configuration directory passed with `--file DIR`.
+   You can instead keep the receiver as a directory, with `config.yaml` beside its `receiver.yaml`, and pass the directory to `apply --receiver`.
    See [receiver local configuration](https://benemon.github.io/wherry/configuration-receiver#receiver-local-configuration).
    Keep the bundle and local configuration outside version control.
 
@@ -871,7 +889,7 @@ Run the repository commands from that checkout and the operator commands from yo
 ### Upgrade
 
 1. Build and push the new image and obtain its plugin pin.
-2. Update `plugin_sha256.kubernetes` and run `wherry operator apply --receiver kubernetes-1` in your operator working directory.
+2. Update `plugin_sha256.kubernetes` and run `wherry operator apply --receiver receivers/kubernetes-1.yaml` in your operator working directory.
    [Change a receiver's configuration](https://benemon.github.io/wherry/operations-operator#change-a-receiver-s-configuration) describes this command.
    Until the new version runs, the receiver's restarts refuse the old plugin binary.
 3. Immediately set the new image in your Kustomize copy and run `kubectl apply -k ~/wherry-receiver-kubernetes-1`.
@@ -1272,13 +1290,14 @@ git clone https://github.com/benemon/wherry wherry-src && git -C wherry-src chec
    builds the CLI from `wherry-src` and puts it in both images.
 3. `03-provision.sh` provisions as the operator guide does, in an operator
    working directory: `wherry operator init` with `kafka-admin`,
-   `operator apply --pool --file`, `add --tenant`, `allow`, `add --host`, and
-   `apply --receiver --file` of the receiver configuration directory
-   `test/e2e/receiver`: `receiver.yaml`, which names the internal bootstrap
-   address and to which the step appends the pin of the plugin binary in
-   the receiver image, `plugins/kubernetes/plugin.yaml`, and the plugin
-   profiles `plugins/kubernetes/profiles/10-fake.yaml`, which runs a fake
-   agent, and `20-broken.yaml`, which runs a missing image. It runs
+   `operator apply --pool` of `test/e2e/pool.yaml`, `add --tenant`, `allow`,
+   `add --host`, and `apply --receiver` of the receiver configuration
+   directory `test/e2e/receiver`: `receiver.yaml`, which names the receiver
+   and the internal bootstrap address and to which the step appends the pin
+   of the plugin binary in the receiver image,
+   `plugins/kubernetes/plugin.yaml`, and the plugin profiles
+   `plugins/kubernetes/profiles/10-fake.yaml`, which runs a fake agent, and
+   `20-broken.yaml`, which runs a missing image. It runs
    `operator check`, then `wherry host init` with the host's bundle, the
    Strimzi cluster CA through `--ca-cert`, and a configuration giving
    sources for a generated dummy credential and SSH private key, then

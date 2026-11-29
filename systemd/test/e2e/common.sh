@@ -101,7 +101,7 @@ set_pin() {
 	sha256=$(sha256sum "$libexec/$1/plugins/wherry-plugin-systemd" | cut -d' ' -f1)
 	sed -i '/^plugin_sha256:$/,$d' "$file"
 	printf 'plugin_sha256:\n  systemd: %s\n' "$sha256" >>"$file"
-	wherry operator apply --receiver systemd-1 --dir "$operator"
+	wherry operator apply --receiver "$file" --dir "$operator"
 	pinned "$sha256"
 }
 

@@ -1,3 +1,4 @@
+name: e2e
 agents:
   - name: fake
 default_agent: fake
