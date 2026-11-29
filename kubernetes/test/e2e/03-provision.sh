@@ -18,10 +18,10 @@ mkdir -p "$operator"
 wherry operator init --dir "$operator" --broker localhost:31092 --ca-cert @"$work/ca.crt" \
 	--super-user kafka-admin --super-user-password @"$work/kafka-admin.password"
 mask "$(cat "$operator/operator.password")"
-wherry operator apply --pool e2e --dir "$operator" --file "$e2e/pool.yaml"
+wherry operator apply --pool "$e2e/pool.yaml" --dir "$operator"
 wherry operator add --tenant e2e --dir "$operator"
 wherry operator allow --tenant e2e --pool e2e --dir "$operator"
-wherry operator add --host runner --tenant e2e --dir "$operator"
+wherry operator add --tenant e2e --host runner --dir "$operator"
 pin wherry-receiver:e2e
 wherry operator check --dir "$operator"
 for bundle in "$operator/bundles/hosts/e2e/runner.bundle" "$operator/bundles/receivers/kind-1.bundle"; do

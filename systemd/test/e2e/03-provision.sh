@@ -15,10 +15,10 @@ mkdir -p "$operator"
 wherry operator init --dir "$operator" --broker 127.0.0.1:9093 --ca-cert @"$kafka/ca.crt" \
 	--super-user wherry-admin --super-user-password @"$kafka/admin-password"
 mask "$(cat "$operator/operator.password")"
-wherry operator apply --pool e2e --dir "$operator" --file "$e2e/pool.yaml"
+wherry operator apply --pool "$e2e/pool.yaml" --dir "$operator"
 wherry operator add --tenant e2e --dir "$operator"
 wherry operator allow --tenant e2e --pool e2e --dir "$operator"
-wherry operator add --host runner --tenant e2e --dir "$operator"
+wherry operator add --tenant e2e --host runner --dir "$operator"
 mask "$(sed -n 's/^password: *//p' "$operator/bundles/hosts/e2e/runner.bundle" | tr -d "\"'")"
 
 wherry host init "$operator/bundles/hosts/e2e/runner.bundle" --ca-cert @"$kafka/ca.crt"

@@ -2,6 +2,7 @@
 # service's step 3 creates it: 04-install.sh appends plugin_sha256 with the pin of the plugin binary it installs. The
 # plugin profile noop is never run; the plugin checks it when the receiver configures it, before the identity line.
 # 06-run.sh runs the plugin profile run, wherry dev mock from the installed wherry, which echoes its prompt.
+name: systemd-1
 pool: e2e
 plugins:
   systemd:

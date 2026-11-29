@@ -691,13 +691,20 @@ See [Nomad namespaces](https://developer.hashicorp.com/nomad/docs/govern/namespa
      /usr/local/libexec/wherry/plugins/wherry-plugin-nomad
    ```
 
-   Use this SHA-256 as `plugin_sha256.nomad` in the receiver record.
+   It prints the plugin's SHA-256 and path:
 
-3. In your operator working directory, create `receivers/nomad-1.yaml` with your pool, pin and profiles.
+   ```text
+   <64 hex>  /usr/local/libexec/wherry/plugins/wherry-plugin-nomad
+   ```
+
+   Use the SHA-256 as `plugin_sha256.nomad` in the receiver record.
+
+3. In your operator working directory, create `receivers/nomad-1.yaml` with the receiver's name, your pool, pin and profiles.
    For example, adapt this single-plugin record to your pool and agent image:
 
    ```yaml
-   pool: build
+   name: nomad-1
+   pool: acme-agents
    plugin_sha256:
      nomad: <the image's plugin pin>
    plugins:
@@ -739,14 +746,19 @@ See [Nomad namespaces](https://developer.hashicorp.com/nomad/docs/govern/namespa
    Copy [config.yaml](https://github.com/benemon/wherry-plugins/blob/main/examples/nomad/config.yaml) to `receivers/nomad-1.config.yaml` before applying:
 
    ```sh
-   wherry operator apply --receiver nomad-1
+   wherry operator apply --receiver receivers/nomad-1.yaml
    ```
 
-   This writes `bundles/receivers/nomad-1.bundle`.
+   It writes the receiver's bundle and prints its path:
+
+   ```text
+   wrote bundles/receivers/nomad-1.bundle; hand it to the receiver's platform, whose install guide's bundle step installs it, then start the receiver
+   ```
+
    The record holds the plugin's settings.
    The job's variable holds none.
    To change them later, follow [Change a receiver's configuration](https://benemon.github.io/wherry/operations-operator#change-a-receiver-s-configuration).
-   You can instead provide `config.yaml` in the receiver configuration directory passed with `--file DIR`.
+   You can instead keep the receiver as a directory, with `config.yaml` beside its `receiver.yaml`, and pass the directory to `apply --receiver`.
    See [receiver local configuration](https://benemon.github.io/wherry/configuration-receiver#receiver-local-configuration).
    The receiver verifies the broker's certificate against the image's trust store plus the `ca_cert` of its local configuration; a bundle carries no CA ([Broker and S3 trust](https://benemon.github.io/wherry/security#broker-and-s3-trust)).
    For a broker under a private CA the image lacks, put the CA's PEM in the copy as `ca_cert`, a block scalar, before applying.
@@ -771,13 +783,13 @@ See [Nomad namespaces](https://developer.hashicorp.com/nomad/docs/govern/namespa
 5. Put the bundle and the local configuration you supplied to `apply --receiver` in the job variable:
 
    ```sh
-   nomad var put nomad/jobs/<job ID> \
+   nomad var put nomad/jobs/<job id> \
      bundle=@<operator directory>/bundles/receivers/nomad-1.bundle \
      config=@<operator directory>/receivers/nomad-1.config.yaml
    ```
 
    The broker's CA, when the local configuration holds one as `ca_cert`, travels in the `config` item; the variable has no CA item of its own.
-   Add `nomad_ca=@<Nomad CA file>` for the Nomad API's private CA from step 3.
+   Add `nomad_ca=@<nomad ca file>` for the Nomad API's private CA from step 3.
    To change an item later, put every item again with `-force`.
    A put replaces the whole variable.
    Without `-force` or `-check-index`, a put over an existing variable fails with a check-and-set conflict
@@ -785,7 +797,7 @@ See [Nomad namespaces](https://developer.hashicorp.com/nomad/docs/govern/namespa
    With ACLs enabled, save the [plugin ACL policy](https://github.com/benemon/wherry-plugins/blob/main/nomad/README.md#acl-policy) as `policy.hcl` and attach it:
 
    ```sh
-   nomad acl policy apply -namespace default -job <job ID> <job ID> policy.hcl
+   nomad acl policy apply -namespace default -job <job id> <job id> policy.hcl
    ```
 
 6. Deploy [the container job](https://github.com/benemon/wherry-plugins/blob/main/examples/nomad/wherry-receiver.nomad.hcl):
@@ -795,7 +807,7 @@ See [Nomad namespaces](https://developer.hashicorp.com/nomad/docs/govern/namespa
    ```
 
    On Podman clients, add `-var driver=podman`.
-   For another receiver, add `-var job_id=<job ID>` and `-var volume_source=<volume>`.
+   For another receiver, add `-var job_id=<job id>` and `-var volume_source=<volume>`.
    When a scraper cannot follow a dynamic port, as for a client behind NAT or KubeVirt, add `-var metrics_port=9464`.
    Two receivers on one client then need different static ports.
 
@@ -806,15 +818,15 @@ See [Nomad namespaces](https://developer.hashicorp.com/nomad/docs/govern/namespa
    Docker applies the label to the task's directories only.
    Under Docker, the receiver can fail to write its state volume.
 
-7. Find the allocation with `nomad job status <job ID>` and read its logs:
+7. Find the allocation with `nomad job status <job id>` and read its logs:
 
    ```sh
-   nomad alloc logs <allocation ID> receiver
+   nomad alloc logs <allocation id> receiver
    ```
 
    Check for `plugin nomad: version <plugin version> protocol <n>`.
    A receiver that exits at once can leave no logs.
-   `nomad alloc status <allocation ID>` shows the task's events and exit code.
+   `nomad alloc status <allocation id>` shows the task's events and exit code.
    Under Podman, set `logging = { driver = "journald" }` in the task's `config`.
    Then read the receiver's output in the client's journal.
 
@@ -849,7 +861,7 @@ See [Nomad namespaces](https://developer.hashicorp.com/nomad/docs/govern/namespa
    Keep the directories writable only by root.
    Create a dedicated `wherry` user and group on each client.
 2. Record the release binary's SHA-256 as `plugin_sha256.nomad`.
-   Provide [config-host.yaml](https://github.com/benemon/wherry-plugins/blob/main/examples/nomad/config-host.yaml) as `receivers/nomad-1.config.yaml` before `wherry operator apply --receiver nomad-1`.
+   Provide [config-host.yaml](https://github.com/benemon/wherry-plugins/blob/main/examples/nomad/config-host.yaml) as `receivers/nomad-1.config.yaml` before `wherry operator apply --receiver receivers/nomad-1.yaml`.
    Its `plugin_dir` is `/usr/local/libexec/wherry/current/plugins`.
 3. Follow the commands in [the exec job](https://github.com/benemon/wherry-plugins/blob/main/examples/nomad/wherry-receiver-host.nomad.hcl) to create the state volume with the wherry user's UID and GID, upload the bundle and configuration, attach the ACL policy and run the job.
    Follow [the exec driver documentation](https://developer.hashicorp.com/nomad/docs/drivers/exec) for client requirements.
@@ -860,7 +872,7 @@ See [Nomad namespaces](https://developer.hashicorp.com/nomad/docs/govern/namespa
 
 1. Build and push the new image, then obtain its plugin pin.
    For exec, install the verified binaries in a new version directory beside the old one on every eligible client.
-2. Update `plugin_sha256.nomad` and run `wherry operator apply --receiver nomad-1` in your operator working directory.
+2. Update `plugin_sha256.nomad` and run `wherry operator apply --receiver receivers/nomad-1.yaml` in your operator working directory.
    [Change a receiver's configuration](https://benemon.github.io/wherry/operations-operator#change-a-receiver-s-configuration) describes this command.
    Until the new version runs, the receiver's restarts refuse the old plugin binary.
 3. Immediately run the container job with the new image.
@@ -875,18 +887,18 @@ A receiver's identity is its state directory.
 To move a receiver whose state directory is elsewhere, such as an allocation's data directory, into the volume:
 
 1. Find the client that holds the state directory.
-   For an allocation, `nomad alloc status <allocation ID>` shows its node ID.
+   For an allocation, `nomad alloc status <allocation id>` shows its node ID.
 2. On the client, copy the old `state_dir` to a backup directory outside the allocation.
    Record the SHA-256 of each file.
    Nomad's [garbage collection](https://developer.hashicorp.com/nomad/docs/configuration/client#gc_interval) can remove a stopped allocation's directory at any time.
-3. Add `node_id = "<node ID>"` at the top level of the volume specification.
-   `nomad node status <node ID>` shows the node's pool.
+3. Add `node_id = "<node id>"` at the top level of the volume specification.
+   `nomad node status <node id>` shows the node's pool.
    Set `node_pool` to that pool in the volume specification and pass it to the job with `-var node_pool=<pool>`.
    Create the volume as in step 4 of [Run the receiver in Nomad](https://github.com/benemon/wherry-plugins/blob/main/nomad/README.md#run-the-receiver-in-nomad).
 4. Stop the old job without `-purge` and wait for the receiver to exit.
 5. Copy the old `state_dir` into the volume's `state/` subdirectory.
    Copy from the backup if the allocation's directory is gone.
-   `nomad volume status <volume ID>` shows the volume's host path.
+   `nomad volume status <volume id>` shows the volume's host path.
    Set `state/` to owner 1001, group 0 and mode 0700.
    Keep `signing.key` at mode 0600.
    Check each file's SHA-256 against the backup.
@@ -905,12 +917,12 @@ To move a receiver whose state directory is elsewhere, such as an allocation's d
 2. Stop and purge the job, then remove its variable:
 
    ```sh
-   nomad job stop -purge <job ID>
-   nomad var purge nomad/jobs/<job ID>
+   nomad job stop -purge <job id>
+   nomad var purge nomad/jobs/<job id>
    ```
 
-3. Remove the job's ACL policy with `nomad acl policy delete <job ID>` when it was created.
-   Delete the receiver's volume with `nomad volume delete <volume ID>` after deciding that its retained state is no longer needed.
+3. Remove the job's ACL policy with `nomad acl policy delete <job id>` when it was created.
+   Delete the receiver's volume with `nomad volume delete <volume id>` after deciding that its retained state is no longer needed.
    Remove the receiver's local bundle and configuration copies.
    For exec, remove the installed version directories and symlinks when no receiver uses them.
 <!-- #endregion install -->
@@ -943,7 +955,7 @@ Its variables are:
 | `metrics_port` | `0` | static metrics port; zero leaves it dynamic |
 | `volume_source` | `wherry-receiver` | host volume source |
 
-The job reads the Nomad variable `nomad/jobs/<job ID>` through its workload identity.
+The job reads the Nomad variable `nomad/jobs/<job id>` through its workload identity.
 Its `template` blocks render the variable's items into the task:
 
 - The item `bundle`, the receiver's bundle that `wherry operator apply --receiver` writes, goes into the task's secrets directory.
@@ -1126,9 +1138,9 @@ git clone https://github.com/benemon/wherry wherry-src && git -C wherry-src chec
    puts it in both images.
 3. `03-provision.sh` provisions as the operator guide does, in an operator
    working directory: `wherry operator init` with the broker's Kafka super
-   user, `operator apply --pool --file`, `add --tenant`, `allow`, `add --host`, and
-   `apply --receiver --file` of the receiver configuration directory
-   `test/e2e/receiver`, whose plugin profile
+   user, `operator apply --pool` of `test/e2e/pool.yaml`, `add --tenant`,
+   `allow`, `add --host`, and `apply --receiver` of the receiver
+   configuration directory `test/e2e/receiver`, whose plugin profile
    `plugins/nomad/profiles/10-fake.yaml` runs a fake agent, with the pin of
    the plugin binary in the checkout's image appended. It runs
    `operator check`, then `wherry host init` with the host's bundle and

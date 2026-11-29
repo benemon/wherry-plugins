@@ -596,15 +596,22 @@ Run host installation commands as root from that checkout.
    sha256sum /usr/local/libexec/wherry/"$version"/plugins/wherry-plugin-systemd
    ```
 
+   It prints the plugin's SHA-256 and path:
+
+   ```text
+   <64 hex>  /usr/local/libexec/wherry/<deployment version>/plugins/wherry-plugin-systemd
+   ```
+
    For a release binary, check that it matches the binary's entry in the verified release checksums.
    Use this SHA-256 as `plugin_sha256.systemd`.
    The receiver permits symlinks and verifies the resolved plugin's pin.
 
-3. In your operator working directory, create `receivers/systemd-1.yaml` with your pool, `plugin_sha256.systemd` and profiles.
+3. In your operator working directory, create `receivers/systemd-1.yaml` with the receiver's name, your pool, `plugin_sha256.systemd` and profiles.
    For example, adapt this record to your pool and installed agent command:
 
    ```yaml
-   pool: build
+   name: systemd-1
+   pool: acme-agents
    plugin_sha256:
      systemd: <the plugin pin>
    plugins:
@@ -636,10 +643,16 @@ Run host installation commands as root from that checkout.
    Copy [the example config.yaml](https://github.com/benemon/wherry-plugins/blob/main/examples/systemd/config.yaml) to `receivers/systemd-1.config.yaml` before applying:
 
    ```sh
-   wherry operator apply --receiver systemd-1
+   wherry operator apply --receiver receivers/systemd-1.yaml
    ```
 
-   You can instead provide `config.yaml` in the configuration directory passed with `--file DIR`.
+   It writes the receiver's bundle and prints its path:
+
+   ```text
+   wrote bundles/receivers/systemd-1.bundle; hand it to the receiver's platform, whose install guide's bundle step installs it, then start the receiver
+   ```
+
+   You can instead keep the receiver as a directory, with `config.yaml` beside its `receiver.yaml`, and pass the directory to `apply --receiver`.
    See [receiver local configuration](https://benemon.github.io/wherry/configuration-receiver#receiver-local-configuration).
    The receiver verifies the broker's certificate against the host's trust store plus the `ca_cert` of its local configuration; a bundle carries no CA ([Broker and S3 trust](https://benemon.github.io/wherry/security#broker-and-s3-trust)).
    For a broker under a private CA, either install the CA on the host, on RHEL under `/etc/pki/ca-trust/source/anchors/` with `update-ca-trust`, or put its PEM in the supplied file as `ca_cert`, a block scalar, for wherry alone.
@@ -702,7 +715,7 @@ Run host installation commands as root from that checkout.
 
 1. Verify and install the new binaries in `/usr/local/libexec/wherry/<new version>/` beside the old version.
    Obtain the new plugin pin.
-2. Update `plugin_sha256.systemd` and run `wherry operator apply --receiver systemd-1` in your operator working directory.
+2. Update `plugin_sha256.systemd` and run `wherry operator apply --receiver receivers/systemd-1.yaml` in your operator working directory.
    [Change a receiver's configuration](https://benemon.github.io/wherry/operations-operator#change-a-receiver-s-configuration) describes this command.
    Until the new version runs, the receiver's restarts refuse the old plugin binary.
 3. Immediately repoint `current` and restart:
