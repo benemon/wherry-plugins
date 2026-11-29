@@ -355,8 +355,8 @@ read. An output the receiver streams, an S3 output or the agent's
 [outcome file](https://benemon.github.io/wherry/configuration-receiver#agent-contract), it streams as the receiver reads it. Outputs stay on disk after any agent death, an OOM kill included.
 
 When a run ends, the plugin records how it ended in the marker, stops and
-resets the unit, which drops its credential store, its dynamic user and
-its private `/tmp`, and removes the prompt and inputs. It never stops a unit
+resets the unit, which drops its dynamic user and its private `/tmp` (and,
+before systemd 257, its credential store), and removes the prompt and inputs. It never stops a unit
 whose cgroup holds a process: a dynamic UID is reused once its unit lets it
 go, and a process still running under it would share it with a later run.
 The work directory, standard output, standard error and outputs stay until
@@ -436,9 +436,8 @@ standard output.
 
 - The plugin profile's own ended runs are settled at once, as at the end of a
   run, and purged 10 minutes after they ended.
-- Other plugin profiles' runs ended 10 minutes ago are settled, which drops their
-  credential store and deletes their prompt and inputs, and kept until an
-  operator deletes them.
+- Other plugin profiles' runs ended 10 minutes ago are settled, which deletes
+  their prompt and inputs, and kept until an operator deletes them.
 - A marker in phase `prepared` with no unit, 10 minutes old, is a Dispatch
   cut short; its directories are removed.
 - Control or work directories of the pool without a marker, 10 minutes

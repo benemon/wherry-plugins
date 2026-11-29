@@ -4,7 +4,8 @@
 # code opened by ``` or ~~~, every link is absolute (http, https or mailto) and no heading is above ##. Then each
 # drain_timeout stays at least 10 seconds below its platform's stop window, since a stop takes up to drain_timeout plus
 # 5 seconds, the Kubernetes receiver limits the volume ownership pass and its fsGroup patch sets fsGroup, and the Nomad
-# jobs render the bundle and the local configuration from their Nomad variable. Then fails on a shell script in
+# jobs render the bundle and the local configuration from their Nomad variable, and the systemd README's dynamic-user
+# install record reads no path under /wherry. Then fails on a shell script in
 # examples/, and on any tracked file outside a changelog that names a command or variable wherry removed; the pattern is
 # assembled from fragments so this file is scanned like every other.
 set -euo pipefail

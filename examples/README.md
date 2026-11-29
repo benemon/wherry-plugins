@@ -32,7 +32,7 @@ This example installs a receiver service, its [local
 configuration](systemd/config.yaml), an agent slice, and a tmpfiles entry.
 The [unit file](systemd/wherry-receiver.service) loads the bundle as a
 systemd credential. See the [systemd plugin's full run instructions](../systemd/README.md#run-the-receiver-as-a-systemd-service).
-Its [Upgrade section](../systemd/README.md#upgrade) describes the versioned host layout, upgrade and rollback order.
+The systemd plugin's run instructions give the versioned host layout, and its [Upgrade section](../systemd/README.md#upgrade) gives the upgrade and rollback order.
 
 ## Kubernetes
 
@@ -59,4 +59,4 @@ Its variables let one file set each receiver's job ID, node pool, metrics port a
 [A job under the exec driver](nomad/wherry-receiver-host.nomad.hcl) is an
 example only; its [local configuration](nomad/config-host.yaml) names the
 plugin directory `/usr/local/libexec/wherry/current/plugins`.
-The Nomad plugin's [Upgrade section](../nomad/README.md#upgrade) describes the versioned host layout, upgrade and rollback order.
+The Nomad plugin's [Install section](../nomad/README.md#install) gives the versioned host layout, and its [Upgrade section](../nomad/README.md#upgrade) gives the upgrade and rollback order.
