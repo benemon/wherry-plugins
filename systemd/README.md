@@ -225,7 +225,7 @@ directories:
 | `/var/lib/private/wherry-agents/<job>/` | the agent's dynamic user, or `nobody` where systemd ID-maps it to that user; 0700 | the work directory |
 | `/var/lib/wherry-agents/<job>` | root | systemd's symlink to the work directory, where a dynamic user's agent sees it; with `runtime.user`, the work directory itself, owned by the user and seen as `/wherry` |
 | `/run/wherry-systemd/<unit>/` | root, 0700; files 0600 | the run's credential files from Dispatch to the end of the unit's start |
-| `/run/credentials/<unit>/` | systemd | the unit's credential store, until the unit stops |
+| `/run/credentials/<unit>/` | systemd | the unit's credential store, until the agent exits on systemd 257 and later, until the unit stops before that |
 
 Dispatch returns once the unit's start job has, with a handle naming the
 unit and the marker's instance; a dispatch that finds the run's unit or
@@ -355,8 +355,8 @@ read. An output the receiver streams, an S3 output or the agent's
 [outcome file](https://benemon.github.io/wherry/configuration-receiver#agent-contract), it streams as the receiver reads it. Outputs stay on disk after any agent death, an OOM kill included.
 
 When a run ends, the plugin records how it ended in the marker, stops and
-resets the unit, which drops its credential store, its dynamic user and
-its private `/tmp`, and removes the prompt and inputs. It never stops a unit
+resets the unit, which drops its dynamic user and its private `/tmp` (and,
+before systemd 257, its credential store), and removes the prompt and inputs. It never stops a unit
 whose cgroup holds a process: a dynamic UID is reused once its unit lets it
 go, and a process still running under it would share it with a later run.
 The work directory, standard output, standard error and outputs stay until
@@ -389,7 +389,9 @@ value any local user reads from the unit's properties and its transient
 unit file.
 
 systemd copies the targets into the unit's credential store,
-`/run/credentials/<unit>/` on the host, until the unit stops; the
+`/run/credentials/<unit>/` on the host. The agent service has no
+`ExecStop=`. On systemd 257 and later, the store is dropped when the agent's
+process exits. Earlier supported versions keep it until the unit stops. The
 store's file system and modes are systemd's
 ([Credentials](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html#Credentials)).
 Only root and the agent's UID read the targets, and the unit's credential
@@ -434,9 +436,8 @@ standard output.
 
 - The plugin profile's own ended runs are settled at once, as at the end of a
   run, and purged 10 minutes after they ended.
-- Other plugin profiles' runs ended 10 minutes ago are settled, which drops their
-  credential store and deletes their prompt and inputs, and kept until an
-  operator deletes them.
+- Other plugin profiles' runs ended 10 minutes ago are settled, which deletes
+  their prompt and inputs, and kept until an operator deletes them.
 - A marker in phase `prepared` with no unit, 10 minutes old, is a Dispatch
   cut short; its directories are removed.
 - Control or work directories of the pool without a marker, 10 minutes
@@ -481,7 +482,7 @@ that run until it ends.
 
 The plugin sets the variables of the plugin protocol's `AgentEnvironment`
 over the runtime's `env` and removes those of
-[`AgentUnset`](https://github.com/benemon/wherry/blob/pluginsdk/v0.9.0/pluginsdk/pluginsdk.go#L264)
+[`AgentUnset`](https://github.com/benemon/wherry/blob/pluginsdk/v0.11.0/pluginsdk/pluginsdk.go#L279)
 from it, so no system, global or environment `git` configuration reaches
 the agent's clones. CA and proxy variables pass through as the operator
 sets them. A command the agent runs can set the variables again.
@@ -622,7 +623,7 @@ Run host installation commands as root from that checkout.
                    mkdir -p "$WHERRY_INPUT_DIR" "$WHERRY_OUTPUT_DIR" &&
                    exec /usr/local/bin/claude -p --output-format stream-json --verbose --model "$WHERRY_MODEL"
                    --allowedTools "Read,Write,Edit,Glob,Grep,Bash" --add-dir "$WHERRY_INPUT_DIR" --add-dir "$WHERRY_OUTPUT_DIR"
-                   < /wherry/prompt.txt
+                   < prompt.txt
                env:
                  SHELL: /bin/bash
                  DISABLE_AUTOUPDATER: "1"
@@ -644,7 +645,8 @@ Run host installation commands as root from that checkout.
    For a broker under a private CA, either install the CA on the host, on RHEL under `/etc/pki/ca-trust/source/anchors/` with `update-ca-trust`, or put its PEM in the supplied file as `ca_cert`, a block scalar, for wherry alone.
    Keep the bundle and local configuration outside version control.
 
-4. Create the agents' state roots and install the units and tmpfiles configuration:
+4. Create the agents' state roots and `/wherry`, the mount point for a fixed
+   user's work directory, then install the units and tmpfiles configuration:
 
    ```sh
    install -d -m 0700 /var/lib/private
@@ -857,8 +859,9 @@ The suite reads two variables:
 transient unit, so PID 1 must be able to execute it: on SELinux, install
 both binaries under `/usr/local/libexec` and restore their labels, as
 [Run the receiver as a systemd service](#run-the-receiver-as-a-systemd-service) does for the plugin. The tests use the plugin's own
-host paths, with a pool of their own per test, so prepare the host as
-[Run the receiver as a systemd service](#run-the-receiver-as-a-systemd-service) does, then run the suite as root:
+host paths, with a pool of their own per test. Prepare the host as
+[Run the receiver as a systemd service](#run-the-receiver-as-a-systemd-service) does.
+`/wherry` is the mount point for a fixed user's work directory. Run the suite as root:
 
 ```sh
 install -d -m 0700 /run/wherry-systemd /var/lib/private
@@ -873,8 +876,8 @@ WHERRY_SYSTEMD_DEV=1 WHERRY_SYSTEMD_PLUGIN=/usr/local/libexec/wherry/test/wherry
 They include the protocol's conformance suite,
 `github.com/benemon/wherry/pluginsdk/pluginsdktest`, in process, against the
 plugin binary, and under the receiver unit's capability bounding set. CI
-builds both binaries and runs them on the GitHub runner's systemd, 255
-on Ubuntu 24.04.
+builds both binaries and runs them on the GitHub runner's systemd, which
+the job requires to be 258 or later.
 
 ### End to end on the runner's systemd
 
@@ -949,8 +952,8 @@ after the boundary, failed starts and restarts included, and fails on a
 journal it cannot read, on a line ending `and the pin is <pin>` in any of
 them, or on any identity line other than
 `plugin systemd: version <version> protocol <n>` of the version and
-protocol the step installed. It needs a fresh invocation, not the one the
-boundary saw, with that identity line. It then waits for
+protocol the step installed. It needs an invocation newer than the boundary's,
+with that identity line. It then waits for
 `wherry host receivers` to show `systemd-1` `live`, and checks the same
 again and that the unit has not begun another invocation since. A refusal
 before the boundary, which Upgrade's order allows between the new pin and

@@ -4,7 +4,8 @@
 # code opened by ``` or ~~~, every link is absolute (http, https or mailto) and no heading is above ##. Then each
 # drain_timeout stays at least 10 seconds below its platform's stop window, since a stop takes up to drain_timeout plus
 # 5 seconds, the Kubernetes receiver limits the volume ownership pass and its fsGroup patch sets fsGroup, and the Nomad
-# jobs render the bundle and the local configuration from their Nomad variable. Then fails on a shell script in
+# jobs render the bundle and the local configuration from their Nomad variable, and the systemd README's dynamic-user
+# install record reads no path under /wherry. Then fails on a shell script in
 # examples/, and on any tracked file outside a changelog that names a command or variable wherry removed; the pattern is
 # assembled from fragments so this file is scanned like every other.
 set -euo pipefail
@@ -140,6 +141,17 @@ for plugin in "${plugins[@]}"; do
 	systemd)
 		window examples/systemd "$(value examples/systemd/config.yaml "$drain")" \
 			"$(value examples/systemd/wherry-receiver.service '^TimeoutStopSec=\([^ #]*\).*$')"
+		if ! awk '
+			$0 == "<!-- #region install -->" { install = 1; next }
+			$0 == "<!-- #endregion install -->" { install = 0; next }
+			install && /^[[:space:]]*```yaml[[:space:]]*$/ { yaml = 1; blocks++; next }
+			yaml && /^[[:space:]]*```/ { yaml = 0; next }
+			yaml && /^[[:space:]]*user:/ { user = 1 }
+			yaml && /\/wherry\// { wherry = 1 }
+			END { exit blocks != 1 || (wherry && !user) }
+		' systemd/README.md; then
+			failed "systemd/README.md: the dynamic-user install record uses a path under /wherry"
+		fi
 		;;
 	*) failed "no example for $plugin" ;;
 	esac

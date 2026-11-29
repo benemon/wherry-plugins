@@ -2,7 +2,7 @@
 
 A receiver deploys from two files. `wherry operator apply --receiver` writes its
 bundle to `bundles/receivers/<name>.bundle` in the operator's working
-directory. You provide its local configuration, `config.yaml`, before applying it
+directory. Its local configuration, `config.yaml`, is provided before applying it
 ([Receiver local configuration](https://benemon.github.io/wherry/configuration-receiver#receiver-local-configuration)).
 Each example here holds the `config.yaml` for its platform and shows how
 the platform takes the two files, with the platform's own tools. Each
@@ -30,10 +30,9 @@ your environment. They are not published images or packages.
 
 This example installs a receiver service, its [local
 configuration](systemd/config.yaml), an agent slice, and a tmpfiles entry.
-The host layout uses `/usr/local/libexec/wherry/<version>/` for `wherry` and
-`plugins/`, with `current` selecting the live version and `/usr/local/bin/wherry`
-pointing at `current/wherry`. The [unit file](systemd/wherry-receiver.service) loads the bundle as a
+The [unit file](systemd/wherry-receiver.service) loads the bundle as a
 systemd credential. See the [systemd plugin's full run instructions](../systemd/README.md#run-the-receiver-as-a-systemd-service).
+The systemd plugin's run instructions give the versioned host layout, and its [Upgrade section](../systemd/README.md#upgrade) gives the upgrade and rollback order.
 
 ## Kubernetes
 
@@ -60,7 +59,4 @@ Its variables let one file set each receiver's job ID, node pool, metrics port a
 [A job under the exec driver](nomad/wherry-receiver-host.nomad.hcl) is an
 example only; its [local configuration](nomad/config-host.yaml) names the
 plugin directory `/usr/local/libexec/wherry/current/plugins`.
-On hosts, `/usr/local/libexec/wherry/<version>/` holds `wherry` and `plugins/`.
-The `current` symlink selects the live version, and `/usr/local/bin/wherry`
-points at `current/wherry`. Install upgrades beside the old version, apply
-the new plugin pin, repoint `current` and restart. Roll back with the previous pin and symlink target.
+The Nomad plugin's [Install section](../nomad/README.md#install) gives the versioned host layout, and its [Upgrade section](../nomad/README.md#upgrade) gives the upgrade and rollback order.
