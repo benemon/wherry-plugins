@@ -44,7 +44,14 @@ wait_for() {
 }
 
 host() { wherry host "$@"; }
-ready() { host receivers | grep 'profile=fake plugin=kubernetes agent=fake ready=true' >/dev/null; }
+ready() {
+	host receivers --format json |
+		jq -e 'any(.receivers[].profiles[]; .name == "fake" and .plugin == "kubernetes" and .agent == "fake" and .ready)' >/dev/null
+}
+
+# submit_error prints the error field of the --format json error object that ends the stderr file $1, after any
+# Warning: lines, and nothing when $1 holds no object.
+submit_error() { sed -n '/^{/,$p' "$1" | jq -r '.error // empty' 2>/dev/null || true; }
 
 # submit submits a run with the selector $1, or with none when $1 is empty, and the submit arguments after it, and
 # prints its run ID. A pool takes submits once a receiver has taken custody and published the pool key, a few seconds
@@ -54,12 +61,12 @@ submit() {
 	[ -z "$1" ] || selector=(--selector "$1")
 	shift
 	for i in $(seq 60); do
-		out=$(host submit "${selector[@]}" "$@" 2>&1) && break
-		[[ $out == *"has no custodian yet"* ]] || break
+		out=$(host submit --format json "${selector[@]}" "$@" 2>"$work/submit.err") && break
+		[[ $(submit_error "$work/submit.err") == *"has no custodian yet"* ]] || break
 		sleep 2
 	done
-	run=$(sed -n 's/^run_id=\([^ ]*\) .*/\1/p' <<<"$out")
-	[ -n "$run" ] || fail "submit printed no run ID: $out"
+	run=$(jq -r '.run // empty' <<<"$out" 2>/dev/null || true)
+	[ -n "$run" ] || fail "submit printed no run ID: $out$(cat "$work/submit.err")"
 	echo "$run"
 }
 # wait's exit code for each state a run ends in; 6 is its timeout.

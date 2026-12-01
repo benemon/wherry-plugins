@@ -6,12 +6,12 @@
 . "$(dirname "$0")/common.sh"
 prompt='e2e: systemd run'
 for _ in $(seq 60); do
-	out=$(host submit --agent mock --selector e2e=run --output echo.txt --prompt "$prompt" 2>&1) && break
-	[[ $out == *"has no custodian yet"* ]] || break
+	out=$(host submit --format json --agent mock --selector e2e=run --output echo.txt --prompt "$prompt" 2>"$work/submit.err") && break
+	[[ $(submit_error "$work/submit.err") == *"has no custodian yet"* ]] || break
 	sleep 2
 done
-run=$(sed -n 's/^run_id=\([^ ]*\) .*/\1/p' <<<"$out")
-[ -n "$run" ] || fail "submit printed no run ID: $out"
+run=$(jq -r '.run // empty' <<<"$out" 2>/dev/null || true)
+[ -n "$run" ] || fail "submit printed no run ID: $out$(cat "$work/submit.err")"
 code=0
 host result "$run" --timeout 5m --outputs-dir "$work/outputs/$run" >"$work/$run.reply" || code=$?
 host logs "$run" >"$work/$run.log" || true
