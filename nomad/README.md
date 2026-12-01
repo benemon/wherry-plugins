@@ -429,7 +429,22 @@ receiver streams, an S3 output, it streams as the receiver reads it, at
 most the size the listing shows; the receiver's upload fails when the
 length differs. The receiver streams the agent's [outcome file](https://benemon.github.io/wherry/configuration-receiver#agent-contract) the same
 way. The agent creates the outputs directory; without one there are no
-outputs. The listing shows no link count, so a hard link to a
+outputs. The API answers 404 alike for a missing outputs directory, a
+deleted allocation directory, an unknown allocation and a client it cannot
+reach, so on a 404 for the outputs directory the plugin lists the task
+directory: when that listing succeeds there are no outputs, and when it
+answers 404 too the collect fails with
+`allocation <allocation id> is gone: <Nomad's error>`, not as missing
+outputs. Any other failure of that listing fails the collect with Nomad's
+error. A collect that lands while Nomad is still deleting the allocation
+directory can still read as no outputs; this is accepted.
+
+Nomad's client
+[garbage collection](https://developer.hashicorp.com/nomad/docs/configuration/client#gc_disk_usage_threshold)
+deletes terminal allocations' directories while the client's disk usage is over `gc_disk_usage_threshold`, 80 percent by
+default, so a collect after that finds the allocation gone. Keep the
+client's disk under the threshold, and alert on it, on a client that runs
+agent tasks. The listing shows no link count, so a hard link to a
 credential file reads as a regular file; the receiver's redaction of
 delivered credential values covers it.
 

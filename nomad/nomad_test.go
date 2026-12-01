@@ -2144,16 +2144,52 @@ func TestCollectRefusesABodyOfAnotherLength(t *testing.T) {
 	}
 }
 
+// The API answers 404 for the outputs directory whether it alone is absent or the allocation is gone; the task
+// directory's listing tells them apart.
 func TestCollectWithoutAnOutputsDirectory(t *testing.T) {
-	profile, _ := nomadServer(t, map[string]http.HandlerFunc{
-		"GET /v1/allocation/alloc-1": serve([]byte(`{"ID":"alloc-1","ClientStatus":"complete"}`)),
-		"GET /v1/client/fs/ls/alloc-1": func(response http.ResponseWriter, _ *http.Request) {
-			http.Error(response, "no such file or directory", http.StatusNotFound)
-		},
-	})
-	if outputs, err := collectAll(profile, wide); err != nil || len(outputs) != 0 {
-		t.Fatalf("collect = %v, %v; want no outputs", outputs, err)
+	server := func(t *testing.T, code int, text string) *Nomad {
+		profile, _ := nomadServer(t, map[string]http.HandlerFunc{
+			"GET /v1/allocation/alloc-1": serve([]byte(`{"ID":"alloc-1","ClientStatus":"complete"}`)),
+			"GET /v1/client/fs/ls/alloc-1": func(response http.ResponseWriter, request *http.Request) {
+				switch request.URL.Query().Get("path") {
+				case "agent/local":
+					if code == http.StatusOK {
+						_, _ = response.Write([]byte(`[]`))
+						return
+					}
+					http.Error(response, text, code)
+				default:
+					http.Error(response, text, http.StatusNotFound)
+				}
+			},
+		})
+		return profile
 	}
+	t.Run("outputs directory absent", func(t *testing.T) {
+		if outputs, err := collectAll(server(t, http.StatusOK, "open /alloc/agent/local/outputs: no such file or directory"), wide); err != nil || len(outputs) != 0 {
+			t.Fatalf("collect = %v, %v; want no outputs", outputs, err)
+		}
+	})
+	for name, text := range map[string]string{
+		"deleted directory":  "failed to resolve alloc directory: lstat /var/lib/nomad/alloc/alloc-1/agent/local: no such file or directory",
+		"deleted on v1.11.3": "open /var/lib/nomad/alloc/alloc-1/agent/local: no such file or directory",
+		"unknown allocation": `Unknown allocation "alloc-1"`,
+		"no path to node":    "No path to node",
+	} {
+		t.Run("gone/"+name, func(t *testing.T) {
+			_, err := collectAll(server(t, http.StatusNotFound, text), wide)
+			if err == nil || !strings.HasPrefix(err.Error(), "allocation alloc-1 is gone: ") || !strings.Contains(err.Error(), text) {
+				t.Fatalf("collect = %v; want allocation alloc-1 is gone with %q", err, text)
+			}
+		})
+	}
+	t.Run("task directory unreadable", func(t *testing.T) {
+		_, err := collectAll(server(t, http.StatusInternalServerError, "rpc error: EOF"), wide)
+		var failure *pluginsdk.Error
+		if !errors.As(err, &failure) || failure.Class != "unavailable" || strings.Contains(err.Error(), "gone") {
+			t.Fatalf("collect = %v; want an unavailable failure, not gone", err)
+		}
+	})
 }
 
 // fs.FileMode.String writes what Nomad's listing reports.
@@ -3035,8 +3071,12 @@ func TestWaitsBlockOnTheAllocation(t *testing.T) {
 					<-request.Context().Done()
 				}
 			},
-			"GET /v1/client/fs/ls/" + id: func(response http.ResponseWriter, _ *http.Request) {
-				http.Error(response, "no such file or directory", http.StatusNotFound)
+			"GET /v1/client/fs/ls/" + id: func(response http.ResponseWriter, request *http.Request) {
+				if request.URL.Query().Get("path") == outputsDir {
+					http.Error(response, "no such file or directory", http.StatusNotFound)
+					return
+				}
+				_, _ = response.Write([]byte(`[]`))
 			},
 		})
 		return profile, alloc
