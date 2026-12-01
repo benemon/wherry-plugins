@@ -1094,7 +1094,17 @@ func (profile *Nomad) Collect(ctx context.Context, encoded pluginsdk.Handle, lim
 		dir := pending[0]
 		pending = pending[1:]
 		entries, _, err := profile.client.AllocFS().List(alloc, path.Join(outputsDir, dir), (&api.QueryOptions{}).WithContext(ctx))
+		// The API answers 404 for a missing path, a deleted allocation directory and an unreachable node alike, so the
+		// task directory tells an absent outputs directory from a gone allocation.
 		if notFound(err) && dir == "" {
+			taskDir := path.Dir(outputsDir)
+			_, _, err := profile.client.AllocFS().List(alloc, taskDir, (&api.QueryOptions{}).WithContext(ctx))
+			switch {
+			case notFound(err):
+				return fmt.Errorf("allocation %s is gone: %v", alloc.ID, err)
+			case err != nil:
+				return profile.failed("list task directory "+taskDir, err)
+			}
 			return nil
 		}
 		if err != nil {
