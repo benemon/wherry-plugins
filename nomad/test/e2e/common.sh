@@ -43,7 +43,14 @@ wait_for() {
 
 api() { curl -fsS "$NOMAD_ADDR/v1/$1"; }
 host() { wherry host "$@"; }
-ready() { host receivers | grep 'profile=fake plugin=nomad agent=fake ready=true' >/dev/null; }
+ready() {
+	host receivers --format json |
+		jq -e 'any(.receivers[].profiles[]; .name == "fake" and .plugin == "nomad" and .agent == "fake" and .ready)' >/dev/null
+}
+
+# submit_error prints the error field of the --format json error object that ends the stderr file $1, after any
+# Warning: lines, and nothing when $1 holds no object.
+submit_error() { sed -n '/^{/,$p' "$1" | jq -r '.error // empty' 2>/dev/null || true; }
 
 # deployed succeeds once the receiver job's current version has deployed, and fails the step if it cannot.
 deployed() {
@@ -206,12 +213,12 @@ submit() {
 	local out run i selector=(--selector "${2-e2e=fake}")
 	[ -n "${2-e2e=fake}" ] || selector=()
 	for i in $(seq 60); do
-		out=$(host submit "${selector[@]}" --output echo.txt --prompt "$1" 2>&1) && break
-		[[ $out == *"has no custodian yet"* ]] || break
+		out=$(host submit --format json "${selector[@]}" --output echo.txt --prompt "$1" 2>"$work/submit.err") && break
+		[[ $(submit_error "$work/submit.err") == *"has no custodian yet"* ]] || break
 		sleep 2
 	done
-	run=$(sed -n 's/^run_id=\([^ ]*\) .*/\1/p' <<<"$out")
-	[ -n "$run" ] || fail "submit printed no run ID: $out"
+	run=$(jq -r '.run // empty' <<<"$out" 2>/dev/null || true)
+	[ -n "$run" ] || fail "submit printed no run ID: $out$(cat "$work/submit.err")"
 	echo "$run"
 }
 

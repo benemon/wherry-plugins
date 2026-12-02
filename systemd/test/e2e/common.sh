@@ -43,6 +43,10 @@ wait_for() {
 
 host() { wherry host "$@"; }
 
+# submit_error prints the error field of the --format json error object that ends the stderr file $1, after any
+# Warning: lines, and nothing when $1 holds no object.
+submit_error() { sed -n '/^{/,$p' "$1" | jq -r '.error // empty' 2>/dev/null || true; }
+
 # arch prints the release architecture of this machine.
 arch() {
 	case $(uname -m) in
@@ -173,7 +177,7 @@ evidence() {
 	fresh=$target
 }
 
-live() { host receivers | grep -E '^receiver=systemd-1 .* status=live$' >/dev/null; }
+live() { host receivers --format json | jq -e 'any(.receivers[]; .receiver == "systemd-1" and .status == "live")' >/dev/null; }
 
 # started checks the start or restart that followed the boundary, as step 6 and the Upgrade's step 4 do: within 120
 # seconds a fresh invocation logs the identity line of the plugin version $1 and protocol $2, with no pin refusal or
