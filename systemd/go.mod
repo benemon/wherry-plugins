@@ -4,7 +4,7 @@ go 1.27
 
 require (
 	github.com/benemon/wherry/pluginsdk v0.11.0
-	github.com/coreos/go-systemd/v22 v22.7.0
+	github.com/coreos/go-systemd/v22 v22.8.0
 	github.com/godbus/dbus/v5 v5.2.4
 	github.com/hashicorp/go-hclog v1.6.3
 	go.yaml.in/yaml/v3 v3.0.6
