@@ -3,7 +3,7 @@
 # The bases are pinned by digest, since cosign verifies wherry's release; dependabot moves the pins.
 FROM --platform=$BUILDPLATFORM ghcr.io/sigstore/cosign/cosign:v3.1.6@sha256:7d08ec40d6f6fd9ced81a498c367ee6d4dd90d73218f58a791f78661bdbef769 AS cosign
 
-FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.27@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5 AS build
+FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.27@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb AS build
 ARG TARGETARCH
 ARG VERSION=dev
 WORKDIR /src
@@ -11,7 +11,7 @@ COPY kubernetes/ .
 RUN export CGO_ENABLED=0 GOARCH=$TARGETARCH && go build -trimpath -ldflags "-X main.version=${VERSION}" -o /out/wherry-plugin-kubernetes .
 
 # WHERRY_OS and WHERRY_ARCH fetch another platform's archive for the wherry target, such as darwin for a workstation.
-FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.27@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5 AS fetch
+FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.27@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb AS fetch
 ARG WHERRY_VERSION
 ARG TARGETARCH
 ARG WHERRY_OS=linux
@@ -35,7 +35,7 @@ COPY --from=fetch /fetch/wherry /wherry
 # The receiver runs as UID 1001, or the UID OpenShift assigns, with group 0; agent pods run as the same UID. Its
 # writable paths are volumes: state on /var/lib/wherry, the runs claim on /var/lib/wherry/runs, and HOME and TMPDIR on
 # /tmp, whose mount points group 0 can write.
-FROM registry.access.redhat.com/ubi9/ubi-minimal:9.9@sha256:8f9823218c47955ba8bb32eb9840a3c0ee5c95a026f301cc96d041afa9fec411
+FROM registry.access.redhat.com/ubi9/ubi-minimal:9.9@sha256:1d62b1883cb801db5602de69e125bc565651709dd454556f13a722b731445820
 COPY --from=fetch --chown=0:0 --chmod=0755 /fetch/wherry /usr/local/bin/wherry
 COPY --from=build --chown=0:0 --chmod=0755 /out/wherry-plugin-kubernetes /usr/local/libexec/wherry/plugins/wherry-plugin-kubernetes
 RUN install -d -o 0 -g 0 -m 0775 /var/lib/wherry
