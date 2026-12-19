@@ -4,14 +4,14 @@
 # rendering the local configuration examples/nomad/config.yaml and the bundle it names into the task.
 FROM --platform=$BUILDPLATFORM ghcr.io/sigstore/cosign/cosign:v3.1.6@sha256:7d08ec40d6f6fd9ced81a498c367ee6d4dd90d73218f58a791f78661bdbef769 AS cosign
 
-FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.27@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5 AS build
+FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.27@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb AS build
 ARG TARGETARCH
 ARG VERSION=dev
 WORKDIR /src
 COPY nomad/ .
 RUN CGO_ENABLED=0 GOARCH=$TARGETARCH go build -trimpath -ldflags "-X main.version=${VERSION}" -o /out/wherry-plugin-nomad .
 
-FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.27@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5 AS fetch
+FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.27@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb AS fetch
 ARG WHERRY_VERSION
 ARG TARGETARCH
 ARG WHERRY_OS=linux
@@ -32,7 +32,7 @@ RUN test -n "$WHERRY_VERSION" && \
 FROM scratch AS wherry
 COPY --from=fetch /fetch/wherry /wherry
 
-FROM registry.access.redhat.com/ubi9/ubi-minimal:9.9@sha256:8f9823218c47955ba8bb32eb9840a3c0ee5c95a026f301cc96d041afa9fec411
+FROM registry.access.redhat.com/ubi9/ubi-minimal:9.9@sha256:1d62b1883cb801db5602de69e125bc565651709dd454556f13a722b731445820
 COPY --from=fetch --chown=0:0 --chmod=0755 /fetch/wherry /usr/local/bin/wherry
 COPY --from=build --chown=0:0 --chmod=0755 /out/wherry-plugin-nomad /usr/local/libexec/wherry/plugins/wherry-plugin-nomad
 RUN install -d -o 0 -g 0 -m 0775 /var/lib/wherry
