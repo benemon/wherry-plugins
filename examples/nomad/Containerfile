@@ -2,16 +2,16 @@
 # docker build -f examples/nomad/Containerfile --build-arg VERSION=<version> --build-arg WHERRY_VERSION=<version> .
 # examples/nomad/wherry-receiver.nomad.hcl runs it with the arguments receiver run --config-file /local/config.yaml,
 # rendering the local configuration examples/nomad/config.yaml and the bundle it names into the task.
-FROM --platform=$BUILDPLATFORM ghcr.io/sigstore/cosign/cosign:v3.1.6@sha256:7d08ec40d6f6fd9ced81a498c367ee6d4dd90d73218f58a791f78661bdbef769 AS cosign
+FROM --platform=$BUILDPLATFORM ghcr.io/sigstore/cosign/cosign:v3.1.7@sha256:14c59b6bf8c81a92558aef3628978860e0ca4997797cff8d1bb363d61266134d AS cosign
 
-FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.27@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb AS build
+FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.27@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a AS build
 ARG TARGETARCH
 ARG VERSION=dev
 WORKDIR /src
 COPY nomad/ .
 RUN CGO_ENABLED=0 GOARCH=$TARGETARCH go build -trimpath -ldflags "-X main.version=${VERSION}" -o /out/wherry-plugin-nomad .
 
-FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.27@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb AS fetch
+FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.27@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a AS fetch
 ARG WHERRY_VERSION
 ARG TARGETARCH
 ARG WHERRY_OS=linux
@@ -32,7 +32,7 @@ RUN test -n "$WHERRY_VERSION" && \
 FROM scratch AS wherry
 COPY --from=fetch /fetch/wherry /wherry
 
-FROM registry.access.redhat.com/ubi9/ubi-minimal:9.9@sha256:1d62b1883cb801db5602de69e125bc565651709dd454556f13a722b731445820
+FROM registry.access.redhat.com/ubi9/ubi-minimal:9.9@sha256:86638b0af48c43458a1f8ea850d0847137359b95d0db1615672affd49bf4e88b
 COPY --from=fetch --chown=0:0 --chmod=0755 /fetch/wherry /usr/local/bin/wherry
 COPY --from=build --chown=0:0 --chmod=0755 /out/wherry-plugin-nomad /usr/local/libexec/wherry/plugins/wherry-plugin-nomad
 RUN install -d -o 0 -g 0 -m 0775 /var/lib/wherry

@@ -1,5 +1,5 @@
 # The e2e's fake agent; it reports through the A2A outcome file.
-FROM docker.io/library/alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+FROM docker.io/library/alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 # ssh-keygen and ssh refuse to run for a UID with no passwd entry; the receiver and the agent run as 1001.
 RUN apk add --no-cache openssh-keygen && adduser -D -H -u 1001 agent
 COPY --chmod=0755 agent.sh /agent.sh
